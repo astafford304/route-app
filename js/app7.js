@@ -1,4 +1,5 @@
 "use strict";
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 /* ---------- full backup & restore ----------
    One file with everything: customers, every visit record, carry-overs, products,
    reminders, settings and all photos. Locked with the PIN you have when you make it
@@ -70,7 +71,7 @@ async function doRestore(){
   await save();
   const n = b.photos.length;
   V.rst = null;
-  toast(`Restored ${S.stops.length} customers, ${S.records.length} records, ${n} photo${n === 1 ? '' : 's'}`);
+  toast(`Restored ${plural(S.stops.length, 'customer')}, ${plural(S.records.length, 'record')}, ${plural(n, 'photo')}`);
   go('today');
 }
 
@@ -89,8 +90,8 @@ function backupCard(){
   let restore;
   if (r.open) {
     const b = r.open, n = b.photos.length, made = new Date(b.made);
-    restore = `<div class="banner">Backup from <b>${esc(nice(ymd(made)))}</b>: ${b.state.stops.length} customers, ${b.state.records.length} records, ${n} photo${n === 1 ? '' : 's'}.<br>This <b>replaces everything</b> on this phone with what's in the backup.</div>
-      <div class="g2"><button class="btn" data-act="rstno">Cancel</button><button class="btn pri" data-act="rstgo">Replace everything</button></div>`;
+    restore = `<div class="banner">Backup from <b>${esc(nice(ymd(made)))}</b>: ${plural(b.state.stops.length, 'customer')}, ${plural(b.state.records.length, 'record')}, ${plural(n, 'photo')}.<br>This <b>replaces everything</b> on this phone with what's in the backup.</div>
+      <div class="g2"><button class="btn" data-act="rstno">Cancel</button><button class="btn pri" data-act="rstgo">Restore it</button></div>`;
   } else if (r.buf) {
     restore = `<div class="muted">${esc(r.name)}: enter the PIN you had when you made this backup.</div>
       <input id="rstpin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Backup PIN" aria-label="Backup PIN">
