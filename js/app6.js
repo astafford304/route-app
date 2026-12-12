@@ -13,7 +13,9 @@
   const orig = window.render;
   window.render = function(){
     const out = orig.apply(this, arguments);
+    try { if (typeof V !== 'undefined' && V.view === 'today') markRNS(); } catch (e) { console.error(e); }
     try { if (typeof V !== 'undefined' && V.view === 'today' && !V.reorder) foldToday(); } catch (e) { console.error(e); }
+    try { if (typeof V !== 'undefined' && V.view === 'stop') springButton(); } catch (e) { console.error(e); }
     try { backupNote(); } catch (e) { console.error(e); }
     return out;
   };
@@ -34,7 +36,7 @@
       c.innerHTML = '<div class="name">Route\'s done ✓</div><div class="muted">Every stop is handled. Send the day to the office below.</div>';
       wrap.insertBefore(c, anchor);
     }
-    [['done', 'Done', done], ['ns', 'Skipped · NS', ns]].forEach(([k, label, arr]) => {
+    [['done', 'Done', done], ['ns', 'Skipped · NS / RNS', ns]].forEach(([k, label, arr]) => {
       if (!arr.length) return;
       const d = document.createElement('details');
       d.className = 'fold';
@@ -50,6 +52,63 @@
       wrap.insertBefore(d, anchor);
     });
   }
+
+  /* RNS till spring: customer asked for no service until spring. The stop drops off the route
+     and comes back the first time its normal route day comes up in March. */
+  function springMonth(date){
+    const d = parseYmd(date);
+    return (d.getMonth() < 2 ? d.getFullYear() : d.getFullYear() + 1) + '-03';
+  }
+  const monthName = ym => MON[+ym.slice(5) - 1] + ' ' + ym.slice(0, 4);
+
+  // RNS stops on the Today list show "RNS" and fold in with the skipped stops
+  function markRNS(){
+    const root = document.getElementById('app');
+    for (const b of root.querySelectorAll('.chk[aria-label$="marked RNS"]')) { b.textContent = 'RNS'; b.className = 'chk ns'; }
+  }
+
+  function springButton(){
+    const s = stopByKey(V.k); if (!s) return;
+    const nsBtn = document.querySelector('#app .wrap > .g2 > [data-act="ns"]'); if (!nsBtn) return;
+    const row = nsBtn.parentNode, k = keyOf(s);
+    if (s.rnsUntil && s.rnsUntil > V.date.slice(0, 7)) {
+      const b = document.createElement('div');
+      b.className = 'banner';
+      b.textContent = 'RNS till spring. Back on its route day (' + s.code + ') in ' + monthName(s.rnsUntil) + '.';
+      const u = document.createElement('button');
+      u.className = 'btn'; u.dataset.act = 'rnsundo'; u.dataset.k = k;
+      u.textContent = 'Undo RNS till spring';
+      row.after(b, u);
+    } else {
+      const btn = document.createElement('button');
+      btn.className = 'btn big'; btn.dataset.act = 'rnsspring'; btn.dataset.k = k;
+      btn.textContent = 'RNS · till spring (back ' + monthName(springMonth(V.date)) + ')';
+      row.after(btn);
+    }
+  }
+
+  document.addEventListener('click', async e => {
+    const b = e.target.closest && e.target.closest('[data-act="rnsspring"], [data-act="rnsundo"]');
+    if (!b || typeof S === 'undefined' || !S) return;
+    const k = b.dataset.k, s = stopByKey(k); if (!s) return;
+    try {
+      if (b.dataset.act === 'rnsspring') {
+        s.rnsUntil = springMonth(V.date); s.editedT = Date.now();
+        S.records = S.records.filter(r => !(r.key === k && r.date === V.date));
+        S.records.push({id:uid(), key:k, customer:s.customer, fromCode:s.code, date:V.date, t:Date.now(), status:'RNS', reason:'Till spring', photo:false});
+        S.carries = S.carries.filter(c => c.key !== k);
+        await save();
+        toast(s.customer + ': RNS till ' + monthName(s.rnsUntil));
+        go('today');
+      } else {
+        s.rnsUntil = ''; s.editedT = Date.now();
+        S.records = S.records.filter(r => !(r.key === k && r.date === V.date && r.status === 'RNS' && r.reason === 'Till spring'));
+        await save();
+        toast(s.customer + ' is back on the route');
+        render();
+      }
+    } catch (err) { console.error(err); toast('Couldn\'t save that'); }
+  });
 
   /* Backup reminder: remembers when you last exported, nags on Today after 7 days. */
   document.addEventListener('click', e => {
