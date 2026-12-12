@@ -4,7 +4,7 @@ const go = (view, extra={}) => { V = {...V, view, ...extra}; render(); window.sc
 
 function nav(){
   const b = (v, l, i) => `<button class="${['today','stop','done','ns'].includes(V.view) && v==='today' || V.view===v || (['customer','edit'].includes(V.view) && v==='customers') ? 'on':''}" data-act="nav" data-v="${v}" aria-label="${l}">${ic[i]}${l}</button>`;
-  return `<nav class="nav">${b('today','Today','today')}${b('map','Map','pin')}${b('customers','Customers','people')}${b('settings','Settings','gear')}</nav>`;
+  return `<nav class="nav">${b('today','Today','today')}${b('customers','Customers','people')}${b('settings','Settings','gear')}</nav>`;
 }
 
 function tags(s, c){
@@ -137,11 +137,9 @@ function viewStop(){
       ${['way','late'].includes(V.tpl||'way') ? `<div class="chips">${[10,20,30,45].map(e => `<button class="chip ${(V.eta||20)===e?'on':''}" data-act="eta" data-e="${e}">${e} min</button>`).join('')}</div>` : ''}
       <div class="bubble">${esc(m)}</div>
       ${ph ? `<a class="btn pri big" href="sms:${digits(ph)}&body=${encodeURIComponent(m)}">Open in Messages</a><div class="muted" style="text-align:center">Opens Messages ready to go. You still hit send.</div>` : '<div class="muted">No phone number for this customer.</div>'}</div>
-    <div class="card"><div class="lbl">PHOTOS & LOCATION</div>
+    <div class="card"><div class="lbl">PHOTOS</div>
       <label class="btn" for="pic">Add a photo (problem, damage, bait station…)</label><input id="pic" type="file" accept="image/*" capture="environment" hidden>
-      ${(S.pics || []).filter(x => x.key === k).length ? `<div class="muted">${(S.pics || []).filter(x => x.key === k).length} photo(s) on file. See Past visits.</div>` : ''}
-      <button class="btn" data-act="pinhere" data-k="${esc(k)}">${s.lat ? 'Re-pin map location to where I am' : 'Pin map location to where I am'}</button>
-      <div class="muted">${s.lat ? 'On the map.' : 'Not on the map yet. Tap this while you\'re standing at the stop, or use Find locations in Settings.'}</div></div>
+      ${(S.pics || []).filter(x => x.key === k).length ? `<div class="muted">${(S.pics || []).filter(x => x.key === k).length} photo(s) on file. See Past visits.</div>` : ''}</div>
     <div class="g2"><button class="btn big amb" data-act="ns" data-k="${esc(k)}">NS · can't service</button><button class="btn big pri" data-act="done" data-k="${esc(k)}">Done · ticket</button></div>
     <div class="g2"><button class="btn" data-act="customer" data-k="${esc(k)}">Past visits</button><button class="btn" data-act="edit" data-k="${esc(k)}">Edit customer</button></div>
   </div>${nav()}`;
@@ -266,11 +264,6 @@ function viewSettings(){
       <label class="muted" for="sco">Company</label><input id="sco" type="text" value="${esc(st.company)}">
       <label class="muted" for="sroute">Route number</label><input id="sroute" type="number" inputmode="numeric" value="${esc(st.route)}">
       <button class="btn" data-act="savesettings">Save</button></div>
-    <div class="card"><div class="lbl">MAP LOCATIONS</div>
-      <div class="muted">${S.stops.filter(x => x.lat).length} of ${S.stops.length} stops are on the map. Find locations looks up addresses on OpenStreetMap (sends just the street address, nothing else), about one per second.</div>
-      ${V.geo ? `<div class="banner">${esc(V.geo)}</div>` : ''}
-      <button class="btn" data-act="geocode">${S.stops.some(x => !x.lat && !x.geoFail) ? 'Find locations' : 'Retry addresses that weren\'t found'}</button>
-      <label class="muted" for="shop">Start from (shop address, used when your location is off)</label><input id="shop" type="text" value="${esc(S.settings.shop || '32786 Governor G C Peery Hwy, North Tazewell, VA')}"></div>
     <div class="card"><div class="lbl">YOUR PRODUCTS</div>
       ${(S.products || []).length ? S.products.map((p, i) => `<div class="contact"><span>${esc(p.name)}<br><span class="muted">EPA ${esc(p.epa || 'not set')}</span></span><button class="btn" data-act="proddel" data-i="${i}" aria-label="Remove ${esc(p.name)}">Remove</button></div>`).join('') : '<div class="muted">Products get added here the first time you use them on the Done screen.</div>'}</div>
     <div class="card"><div class="lbl">BACKUP</div>
@@ -301,8 +294,7 @@ function viewLock(setup, err=''){
 
 function render(){
   if (!S) return;
-  const v = {today:viewToday, stop:viewStop, done:viewDone, ns:viewNS, customers:viewCustomers, customer:viewCustomer, settings:viewSettings, edit:viewEdit, map:viewMap}[V.view] || viewToday;
+  const v = {today:viewToday, stop:viewStop, done:viewDone, ns:viewNS, customers:viewCustomers, customer:viewCustomer, settings:viewSettings, edit:viewEdit}[V.view] || viewToday;
   app.innerHTML = v();
-  if (V.view === 'map') drawMap();
   if (['customer','stop'].includes(V.view)) for (const img of app.querySelectorAll('img[data-photo]')) loadPhoto(img.dataset.photo).then(b => { if (b) img.src = URL.createObjectURL(new Blob([b], {type:'image/jpeg'})); }).catch(() => {});
 }
