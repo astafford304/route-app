@@ -14,6 +14,7 @@
   window.render = function(){
     const out = orig.apply(this, arguments);
     try { if (typeof V !== 'undefined' && V.view === 'today' && !V.reorder) foldToday(); } catch (e) { console.error(e); }
+    try { backupNote(); } catch (e) { console.error(e); }
     return out;
   };
 
@@ -48,5 +49,40 @@
       d.append(s, box);
       wrap.insertBefore(d, anchor);
     });
+  }
+
+  /* Backup reminder: remembers when you last exported, nags on Today after 7 days. */
+  document.addEventListener('click', e => {
+    if (!e.target.closest || !e.target.closest('[data-act="export"]')) return;
+    try { if (typeof S !== 'undefined' && S) { S.lastBackup = Date.now(); save(); setTimeout(() => { try { if (S) render(); } catch (x) {} }, 500); } } catch (err) { console.error(err); }
+  }, true);
+
+  function ago(t){
+    const d = Math.floor((Date.now() - t) / 864e5);
+    return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago';
+  }
+  function backupNote(){
+    if (typeof S === 'undefined' || !S || typeof V === 'undefined') return;
+    const root = document.getElementById('app');
+    const last = S.lastBackup;
+    if (V.view === 'today') {
+      const has = (S.records && S.records.length) || (S.pics && S.pics.length);
+      if (!has || (last && Date.now() - last < 7 * 864e5)) return;
+      const wrap = root.querySelector(':scope > .wrap');
+      if (!wrap) return;
+      const b = document.createElement('div');
+      b.className = 'banner';
+      b.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px';
+      b.innerHTML = '<span>' + (last ? 'Last backup ' + ago(last) + '.' : 'No backup yet.') + ' Export to keep a copy off the phone.</span>'
+        + '<button class="btn amb" data-act="export" style="flex:none;min-height:40px">Back up</button>';
+      wrap.prepend(b);
+    } else if (V.view === 'settings') {
+      const btn = root.querySelector('[data-act="export"]');
+      if (!btn) return;
+      const m = document.createElement('div');
+      m.className = 'muted';
+      m.textContent = last ? 'Last backup: ' + ago(last) + ' (' + new Date(last).toLocaleDateString() + ')' : 'No backup made yet.';
+      btn.after(m);
+    }
   }
 })();
