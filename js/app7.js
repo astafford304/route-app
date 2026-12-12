@@ -104,7 +104,7 @@ function backupCard(){
   return `<div class="card"><div class="lbl">FULL BACKUP &amp; RESTORE</div>
     <div class="muted">Last full backup: <b style="color:${backupDue() ? 'var(--redt)' : 'inherit'}">${ago(S.lastBackup)}</b>. One file with everything: customers, every visit, carry-overs, products and photos, locked with your PIN.</div>
     <button class="btn pri" data-act="backup">Make full backup</button>
-    <div class="muted">Save it to OneDrive or Files, then keep it in Route 2 → Backups on your PC. Do it every Friday.</div>
+    <div class="muted">Save it to OneDrive or Files, then keep it in the Backups folder on your PC. Do it every Friday.</div>
     ${restore}</div>`;
 }
 
