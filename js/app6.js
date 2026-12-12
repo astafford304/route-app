@@ -16,9 +16,16 @@
     try { if (typeof V !== 'undefined' && V.view === 'today') markRNS(); } catch (e) { console.error(e); }
     try { if (typeof V !== 'undefined' && V.view === 'today' && !V.reorder) foldToday(); } catch (e) { console.error(e); }
     try { if (typeof V !== 'undefined' && V.view === 'stop') springButton(); } catch (e) { console.error(e); }
+    try { if (typeof V !== 'undefined' && V.view === 'done') statusLabels(); } catch (e) { console.error(e); }
     try { backupNote(); } catch (e) { console.error(e); }
     return out;
   };
+
+  // Done screen status chips use the office's wording
+  function statusLabels(){
+    const L = {RS:'RS · regular service', RNS:'RNS · request no service', ANS:'ANS · accounting no service'};
+    for (const b of document.querySelectorAll('#app [data-act="fstatus"]')) if (L[b.dataset.s]) b.textContent = L[b.dataset.s];
+  }
 
   function foldToday(){
     const root = document.getElementById('app');
