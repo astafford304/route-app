@@ -1,5 +1,5 @@
 // Keeps the app working with no signal. Only the app's own files are cached, never customer data.
-const C = 'route-v18';
+const C = 'route-v19';
 const FILES = ['./', './index.html', './js/app1.js', './js/app2.js', './js/app3.js', './js/app4.js', './js/app5.js', './js/app6.js', './js/app7.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())));

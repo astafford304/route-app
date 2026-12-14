@@ -53,6 +53,8 @@ function viewToday(){
         </button>
         ${V.reorder && !c ? `<span style="display:flex;flex-direction:column;gap:6px;flex:none"><button class="btn" style="min-width:44px;padding:0" data-act="mv" data-k="${esc(keyOf(s))}" data-d="-1" aria-label="Move ${esc(s.customer)} up">▲</button><button class="btn" style="min-width:44px;padding:0" data-act="mv" data-k="${esc(keyOf(s))}" data-d="1" aria-label="Move ${esc(s.customer)} down">▼</button></span>` : `<span class="amt">${s.amount ? '$'+Number(s.amount).toFixed(0) : ''}</span>`}
       </div>
+      ${backOn(s, V.date) && rnsOn(s, V.date) ? `<div class="row"><span class="tag t-back">BACK ON THRU ${esc(ymLabel(s.backThru).toUpperCase())}</span><button class="back" style="font-size:14px;min-height:36px" data-act="bbundo" data-k="${esc(keyOf(s))}">Undo</button></div>` : ''}
+      ${s.hold && unheld(s, V.date) ? `<div class="row"><span class="tag t-unhold">OFF HOLD TODAY</span><button class="back" style="font-size:14px;min-height:36px" data-act="unholdundo" data-k="${esc(keyOf(s))}">Undo</button></div>` : ''}
       ${st ? '' : `<div class="g3">
         <button class="btn pri" data-act="stop" data-k="${esc(keyOf(s))}">Text</button>
         ${ph ? `<a class="btn" href="tel:${digits(ph.phone)}">Call</a>` : '<span class="btn" style="opacity:.4">Call</span>'}
@@ -76,12 +78,46 @@ function viewToday(){
     ${calls ? `<div class="banner">${calls} customer${calls>1?'s need':' needs'} a call first</div>` : ''}
     ${tomorrow.length ? `<div class="card" style="border-color:#5C4A12"><div class="lbl" style="color:var(--amb)">CALL TODAY FOR ${esc(nice(nx).toUpperCase())}</div>${tomorrow.map(i => { const ph = i.s.contacts.find(x => x.phone); return `<div class="contact"><button class="info" data-act="stop" data-k="${esc(keyOf(i.s))}"><span class="name">${esc(i.s.customer)}</span><span class="muted">${esc(i.s.notes)}</span></button>${ph ? `<a class="btn" style="min-width:80px" href="tel:${digits(ph.phone)}">Call</a>` : ''}</div>`; }).join('')}</div>` : ''}
     ${remind ? `<div class="banner" style="color:#FFE4E8;background:#5A0A16;border-color:#9E0C24">Today: ${esc(remind)}</div>` : ''}
-    ${skipped.length ? `<div class="muted">Skipped this month (RNS): ${skipped.map(s => esc(s.customer)).join(', ')}</div>` : ''}
-    ${held.length ? `<div class="muted">On hold: ${held.map(s => esc(s.customer) + (s.hold ? ' (' + esc(s.hold) + ')' : '')).join(', ')}</div>` : ''}
+    ${offRoute(skipped, held)}
     ${list}
     ${info.code && items.length > 1 ? `<button class="btn" data-act="reorder">${V.reorder ? 'Done reordering' : 'Change stop order'}</button>` : ''}
     ${items.length ? `<button class="btn pri big" data-act="report">Send day to office</button><div class="muted" style="text-align:center">PDF route sheet + Excel copy, ready to attach to an email.</div>` : ''}
   </div>${nav()}`;
+}
+
+/* "Not on route today" chip: RNS customers (tap to bring back) and on-hold customers (tap to take off hold for today) */
+function offRoute(skipped, held){
+  // a stop already marked today (e.g. "RNS till spring" tapped today) shows in the list's Skipped fold instead
+  skipped = skipped.filter(s => !recFor(keyOf(s), V.date)); held = held.filter(s => !recFor(keyOf(s), V.date));
+  const n = skipped.length + held.length; if (!n) return '';
+  const pills = (arr, hold) => arr.map(s => `<button class="chip ${V.bb === keyOf(s) ? 'on' : ''}" style="${hold ? 'border-style:dashed' : ''}" data-act="bbsel" data-k="${esc(keyOf(s))}">${esc(s.customer)}${hold && s.hold ? ' (' + esc(s.hold) + ')' : ''}</button>`).join('');
+  let h = `<button class="btn amb" style="align-self:flex-start;border-radius:22px;background:var(--ambbg)" data-act="offtog" aria-expanded="${!!V.offOpen}">Not on route today · ${n} ${V.offOpen ? '▲' : '▼'}</button>`;
+  if (V.offOpen) {
+    if (skipped.length) h += `<div class="lbl">RNS · TAP TO BRING BACK</div><div class="chips">${pills(skipped)}</div>`;
+    if (held.length) h += `<div class="lbl">ON HOLD</div><div class="chips">${pills(held, true)}</div>`;
+    const s = V.bb && [...skipped, ...held].find(x => keyOf(x) === V.bb);
+    if (s) h += bbSheet(s, held.includes(s));
+  }
+  return h;
+}
+function bbSheet(s, isHold){
+  const k = esc(keyOf(s)), cur = V.date.slice(0,7);
+  const opt = (act, m, label, small) => `<button class="btn" style="flex-direction:column;align-items:flex-start;padding:8px 14px;text-align:left" data-act="${act}" data-k="${k}" data-m="${m}">${label}<span class="muted" style="font-weight:400">${small}</span></button>`;
+  if (isHold) return `<div class="card" style="border-color:var(--red)">
+    <div class="name">${esc(s.customer)} is on hold</div>${s.hold ? `<div class="muted">Hold note: ${esc(s.hold)}</div>` : ''}
+    <div class="banner">Holds usually come from the office. Only take them off if the office said it's OK.</div>
+    ${opt('unhold', '', 'Take off hold for today', 'Adds them to today\'s route. The hold stays on for next time.')}
+    <button class="btn" data-act="bbcancel">Keep on hold</button></div>`;
+  const end = rnsEnd(s, V.date), winter = [10,11,0,1,2].includes(parseYmd(V.date).getMonth());
+  const why = rnsOn(s, V.date) && s.skip.includes(MON[parseYmd(V.date).getMonth()]) ? `Normally RNS ${s.skip.join(', ')}. That stays as is.` : `RNS until ${ymLabel(s.rnsUntil)}.`;
+  return `<div class="card" style="border-color:var(--red)">
+    <div class="name">Bring back ${esc(s.customer)}</div><div class="muted">${esc(why)}</div>
+    ${opt('bbset', cur, 'This month only', 'Back to RNS next month')}
+    ${end !== cur ? opt('bbset', end, winter ? 'This winter' : 'Rest of this RNS stretch', 'Serviced through ' + ymLabel(end)) : ''}
+    <label class="muted" for="bbm">Or pick the last month to service</label>
+    <div class="g2"><input id="bbm" type="month" min="${cur}" value="${end}"><button class="btn" data-act="bbpick" data-k="${k}">Use this month</button></div>
+    <div class="err" id="bberr"></div>
+    <button class="btn" data-act="bbcancel">Cancel</button></div>`;
 }
 
 function nsText(k){

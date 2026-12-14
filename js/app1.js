@@ -77,13 +77,31 @@ const recFor = (k, date) => S.records.filter(r => r.key === k && r.date === date
 const earlyFor = (k, date) => S.records.filter(r => r.key === k && r.date !== date && r.date.slice(0,7) === date.slice(0,7) && ['RS','AS'].includes(r.status)).pop();
 const stateFor = (k, date) => { const r = recFor(k, date); if (r) return {status:r.status, r}; const e = earlyFor(k, date); return e ? {status:'AS', early:e} : null; };
 
+/* ---------- RNS bring-back and hold-for-today ---------- */
+// RNS by its own settings (yearly skip months or a one-time "back on" month)
+const rnsOn = (s, date) => s.skip.includes(MON[parseYmd(date).getMonth()]) || !!(s.rnsUntil && date.slice(0,7) < s.rnsUntil);
+// brought back: serviced anyway through s.backThru (YYYY-MM); the yearly skip months stay as they are
+const backOn = (s, date) => !!(s.backThru && date.slice(0,7) <= s.backThru);
+const unholdKey = (s, date) => keyOf(s) + '|' + date;
+const unheld = (s, date) => !!(S.unhold && S.unhold[unholdKey(s, date)]);
+const ymLabel = ym => MON[+ym.slice(5,7) - 1] + (ym.slice(0,4) !== todayStr().slice(0,4) ? ' ' + ym.slice(0,4) : '');
+// last month of this RNS stretch: end of the run of skip months, or the month before "RNS until"
+function rnsEnd(s, date){
+  let y = +date.slice(0,4), mi = +date.slice(5,7) - 1;
+  if (s.skip.includes(MON[mi])) {
+    for (let i = 0; i < 11; i++) { const nm = (mi + 1) % 12; if (!s.skip.includes(MON[nm])) break; if (nm === 0) y++; mi = nm; }
+    return `${y}-${pad(mi+1)}`;
+  }
+  if (s.rnsUntil) { const [ry, rm] = s.rnsUntil.split('-').map(Number), d = new Date(ry, rm - 2, 1); return ymd(d).slice(0,7); }
+  return date.slice(0,7);
+}
+
 function todayItems(date){
-  const info = routeInfo(date), m = MON[parseYmd(date).getMonth()];
-  let route = [], skipped = [];
-  const ym = date.slice(0,7); let held = [];
+  const info = routeInfo(date);
+  let route = [], skipped = [], held = [];
   if (info.code) for (const s of S.stops.filter(s => s.code === info.code).sort((a,b) => a.n - b.n)) {
-    if (s.hold) held.push(s);
-    else if (s.skip.includes(m) || (s.rnsUntil && ym < s.rnsUntil)) skipped.push(s);
+    if (s.hold && !unheld(s, date)) held.push(s);
+    else if (rnsOn(s, date) && !backOn(s, date)) skipped.push(s);
     else route.push(s);
   }
   const carried = S.carries.filter(c => (c.to && c.to !== 'catchup' && c.to <= date) || (info.catchup && c.to === 'catchup'))
