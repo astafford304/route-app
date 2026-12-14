@@ -16,12 +16,12 @@ function writeXLSX(sheets){
   ]);
 }
 async function saveRouteFile(){
-  const H = ['Route code','Route','Week','Day','Stop #','Customer','Amount','Address','City','State','Target pests / instructions','Contact 1 name','Phone 1','Contact 2 name','Phone 2','Notes','Call first','Days only','Skip months','RNS until','On hold','Flag (* column)','ID','Added','Lat','Lng'];
+  const H = ['Route code','Route','Week','Day','Stop #','Customer','Amount','Address','City','State','Target pests / instructions','Contact 1 name','Phone 1','Contact 2 name','Phone 2','Notes','Call first','Days only','Skip months','RNS until','Service thru','On hold','Flag (* column)','ID','Added','Lat','Lng'];
   const rows = [H, ...[...S.stops].sort((a,b) => a.code.localeCompare(b.code) || a.n - b.n).map(s => { const [r,w,d] = s.code.split('-').map(Number), c = s.contacts;
-    return [s.code, r, w, d, s.n, s.customer, s.amount || 0, s.address, s.city, s.state, s.instructions, (c[0]||{}).name||'', (c[0]||{}).phone||'', (c[1]||{}).name||'', (c[1]||{}).phone||'', s.notes, s.call ? 'Y' : 'N', s.days, s.skip.join(','), s.rnsUntil || '', s.hold || '', s.flag || '', keyOf(s), s.added || '', s.lat || '', s.lng || '']; })];
+    return [s.code, r, w, d, s.n, s.customer, s.amount || 0, s.address, s.city, s.state, s.instructions, (c[0]||{}).name||'', (c[0]||{}).phone||'', (c[1]||{}).name||'', (c[1]||{}).phone||'', s.notes, s.call ? 'Y' : 'N', s.days, s.skip.join(','), s.rnsUntil || '', s.backThru || '', s.hold || '', s.flag || '', keyOf(s), s.added || '', s.lat || '', s.lng || '']; })];
   const codes = [...new Set(S.stops.map(s => s.code))].sort();
   const routes = [['Route code','Reminder for this day'], ...codes.map(c => [c, (S.reminders || {})[c] || ''])];
-  const file = new File([writeXLSX([{name:'Stops', rows, widths:[10,6,6,5,6,28,9,30,12,6,46,20,16,20,16,44,8,9,18,10,24,22,14,11]}, {name:'Routes', rows:routes, widths:[11,80]}])], 'Route sheets.xlsx', {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const file = new File([writeXLSX([{name:'Stops', rows, widths:[10,6,6,5,6,28,9,30,12,6,46,20,16,20,16,44,8,9,18,10,11,24,22,14,11]}, {name:'Routes', rows:routes, widths:[11,80]}])], 'Route sheets.xlsx', {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   const mark = async () => { S.lastSavedT = Date.now(); await save(); };
   try { if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:'Route sheets'}); await mark(); return; } } catch (x) { if (x.name === 'AbortError') return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();

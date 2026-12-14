@@ -114,6 +114,24 @@ document.addEventListener('click', async e => {
   if (a === 'export') return exportAll();
   if (a === 'report') return sendReport();
   if (a === 'reorder') { V.reorder = !V.reorder; return render(); }
+  if (a === 'offtog') { V.offOpen = !V.offOpen; V.bb = null; return render(); }
+  if (a === 'bbsel') { V.bb = V.bb === d.k ? null : d.k; return render(); }
+  if (a === 'bbcancel') { V.bb = null; return render(); }
+  if (a === 'bbset' || a === 'bbpick') {
+    const s = stopByKey(d.k); if (!s) return;
+    const m = a === 'bbpick' ? ($('#bbm').value || '') : d.m;
+    if (!/^\d{4}-\d{2}$/.test(m) || m < V.date.slice(0,7)) { const er = $('#bberr'); if (er) er.textContent = 'Pick this month or a later one.'; return; }
+    s.backThru = m; s.editedT = Date.now(); V.bb = null; await save();
+    toast(`${s.customer} back on through ${ymLabel(m)}`); return render();
+  }
+  if (a === 'bbundo') { const s = stopByKey(d.k); if (!s) return; s.backThru = ''; s.editedT = Date.now(); await save(); toast(`${s.customer} back to RNS`); return render(); }
+  if (a === 'unhold' || a === 'unholdundo') {
+    const s = stopByKey(d.k); if (!s) return;
+    S.unhold = S.unhold || {};
+    for (const x of Object.keys(S.unhold)) if (x.split('|').pop() < todayStr()) delete S.unhold[x];
+    if (a === 'unhold') { S.unhold[unholdKey(s, V.date)] = true; V.bb = null; } else delete S.unhold[unholdKey(s, V.date)];
+    await save(); toast(a === 'unhold' ? `${s.customer} off hold for today` : `${s.customer} back on hold`); return render();
+  }
   if (a === 'mv') return moveStop(d.k, +d.d);
   if (a === 'pinhere') return pinHere(d.k);
   if (a === 'geocode') return geocodeAll();
@@ -138,7 +156,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   if (!S) return;
   const t = e.target;
-  if (t.id === 'dpick' && t.value) return go('today', {date:t.value});
+  if (t.id === 'dpick' && t.value) return go('today', {date:t.value, bb:null});
   if (t.dataset.act === 'nsmove') { keepNS(); V.nsf.move = t.value; return render(); }
   if (t.id === 'cam' && t.files[0]) return takePhoto(t.files[0]);
   if (t.id === 'pic' && t.files[0]) return addPic(t.files[0]);
@@ -279,7 +297,7 @@ function rowsToStops(rows){
   const C = {code:col('route code'), route:col('route'), week:col('week'), day:col('day'), n:col('stop #','stop'), cust:col('customer','customer name'), amt:col('amount','amt'),
     addr:col('address'), city:col('city'), st:col('state'), ins:col('target pests / instructions','target insects/special instructions','instructions'),
     c1:col('contact 1 name'), p1:col('phone 1','phone #s','phone'), c2:col('contact 2 name'), p2:col('phone 2'), notes:col('notes'), call:col('call first'),
-    days:col('days only'), skip:col('skip months'), rns:col('rns until'), hold:col('on hold'), flag:col('flag (* column)','flag'), id:col('id'), added:col('added'), lat:col('lat'), lng:col('lng')};
+    days:col('days only'), skip:col('skip months'), rns:col('rns until'), back:col('service thru'), hold:col('on hold'), flag:col('flag (* column)','flag'), id:col('id'), added:col('added'), lat:col('lat'), lng:col('lng')};
   if (C.cust < 0) throw new Error('Couldn\'t find a Customer column');
   const g = (r, i) => i < 0 ? '' : String(r[i] ?? '').trim();
   const out = [];
@@ -291,7 +309,7 @@ function rowsToStops(rows){
     const contacts = [[g(r,C.c1), g(r,C.p1)], [g(r,C.c2), g(r,C.p2)]].filter(([a,b]) => a || b).map(([name, phone]) => ({name, phone}));
     out.push({code, n:parseInt(g(r,C.n)) || out.filter(s => s.code === code).length + 1, customer:cust, amount:parseFloat(g(r,C.amt).replace(/[$,]/g,'')) || 0,
       address:g(r,C.addr), city:g(r,C.city), state:g(r,C.st), instructions:g(r,C.ins), contacts, notes:g(r,C.notes),
-      call:/^y/i.test(g(r,C.call)), days:g(r,C.days), skip:g(r,C.skip).split(/[,\s]+/).map(m => m.slice(0,3)).map(m => m.charAt(0).toUpperCase() + m.slice(1).toLowerCase()).filter(m => MON.includes(m)), rnsUntil:(g(r,C.rns).match(/^(\d{4})-(\d{1,2})/) || []).slice(1).map((x,i) => i ? x.padStart(2,'0') : x).join('-'), hold:g(r,C.hold), flag:g(r,C.flag), id:g(r,C.id), added:g(r,C.added), lat:parseFloat(g(r,C.lat)) || undefined, lng:parseFloat(g(r,C.lng)) || undefined});
+      call:/^y/i.test(g(r,C.call)), days:g(r,C.days), skip:g(r,C.skip).split(/[,\s]+/).map(m => m.slice(0,3)).map(m => m.charAt(0).toUpperCase() + m.slice(1).toLowerCase()).filter(m => MON.includes(m)), rnsUntil:(g(r,C.rns).match(/^(\d{4})-(\d{1,2})/) || []).slice(1).map((x,i) => i ? x.padStart(2,'0') : x).join('-'), backThru:(g(r,C.back).match(/^(\d{4})-(\d{1,2})/) || []).slice(1).map((x,i) => i ? x.padStart(2,'0') : x).join('-'), hold:g(r,C.hold), flag:g(r,C.flag), id:g(r,C.id), added:g(r,C.added), lat:parseFloat(g(r,C.lat)) || undefined, lng:parseFloat(g(r,C.lng)) || undefined});
   }
   return out;
 }

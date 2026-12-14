@@ -170,8 +170,8 @@ function viewEdit(){
     const c = s ? s.contacts : [];
     V.ef = s ? {customer:s.customer, code:s.code, n:s.n, amount:s.amount || '', address:s.address, city:s.city, state:s.state, instructions:s.instructions,
       c1n:(c[0]||{}).name||'', c1p:(c[0]||{}).phone||'', c2n:(c[1]||{}).name||'', c2p:(c[1]||{}).phone||'', notes:s.notes, call:s.call, days:s.days,
-      skip:[...s.skip], rnsUntil:s.rnsUntil || '', hold:s.hold || '', flag:s.flag || ''}
-    : {customer:'', code:codes[0] || '', n:'', amount:'', address:'', city:'', state:'', instructions:'', c1n:'', c1p:'', c2n:'', c2p:'', notes:'', call:false, days:'', skip:[], rnsUntil:'', hold:'', flag:''};
+      skip:[...s.skip], rnsUntil:s.rnsUntil || '', backThru:s.backThru || '', hold:s.hold || '', flag:s.flag || ''}
+    : {customer:'', code:codes[0] || '', n:'', amount:'', address:'', city:'', state:'', instructions:'', c1n:'', c1p:'', c2n:'', c2p:'', notes:'', call:false, days:'', skip:[], rnsUntil:'', backThru:'', hold:'', flag:''};
   }
   const f = V.ef, inp = (k, l, type='text', extra='') => `<label class="muted" for="ef_${k}">${l}</label><input id="ef_${k}" type="${type}" value="${esc(f[k])}" ${extra}>`;
   return `<div class="hdr plain"><button class="back" data-act="${s ? 'customer' : 'nav'}" data-v="customers" data-k="${esc(V.k||'')}">‹ ${s ? esc(s.customer) : 'Customers'}</button></div>
@@ -195,6 +195,7 @@ function viewEdit(){
     <div class="card"><div class="lbl">SKIP THESE MONTHS EVERY YEAR (yearly RNS, quarterly)</div>
       <div class="chips">${MON.map(m => `<button class="chip ${f.skip.includes(m) ? 'on' : ''}" data-act="efmon" data-m="${m}">${m}</button>`).join('')}</div>
       ${inp('rnsUntil','One-time RNS: back on (month)','month')}
+      ${inp('backThru','Bring back: service anyway through (month) - blank if not','month')}
       ${inp('hold', FIELDS[11][1])}
       ${inp('flag', FIELDS[12][1])}</div>
     <div class="err" id="eferr"></div>
@@ -204,7 +205,7 @@ function viewEdit(){
 }
 function keepEdit(){
   if (!V.ef) return;
-  for (const k of ['customer','code','n','amount','address','city','state','c1n','c1p','c2n','c2p','days','rnsUntil','hold','flag']) { const el = $('#ef_' + k); if (el) V.ef[k] = el.value.trim(); }
+  for (const k of ['customer','code','n','amount','address','city','state','c1n','c1p','c2n','c2p','days','rnsUntil','backThru','hold','flag']) { const el = $('#ef_' + k); if (el) V.ef[k] = el.value.trim(); }
   for (const k of ['instructions','notes']) { const el = $('#ef_' + k); if (el) V.ef[k] = el.value.trim(); }
   const c = $('#ef_call'); if (c) V.ef.call = c.checked;
 }
@@ -216,7 +217,7 @@ async function saveEdit(){
   const n = parseInt(f.n) || (Math.max(0, ...S.stops.filter(x => x.code === f.code && x !== old).map(x => x.n)) + 1);
   const contacts = [[f.c1n, f.c1p], [f.c2n, f.c2p]].filter(([a,b]) => a || b).map(([name, phone]) => ({name, phone}));
   const rec = {code:f.code, n, customer:f.customer, amount:parseFloat(f.amount) || 0, address:f.address, city:f.city, state:f.state, instructions:f.instructions,
-    contacts, notes:f.notes, call:f.call, days:f.days, skip:MON.filter(m => f.skip.includes(m)), rnsUntil:f.rnsUntil, hold:f.hold, flag:f.flag};
+    contacts, notes:f.notes, call:f.call, days:f.days, skip:MON.filter(m => f.skip.includes(m)), rnsUntil:f.rnsUntil, backThru:f.backThru, hold:f.hold, flag:f.flag};
   rec.editedT = Date.now();
   if (old) { rec.id = keyOf(old); rec.added = old.added; Object.assign(old, rec); }
   else { rec.id = 'c' + uid(); rec.added = todayStr(); S.stops.push(rec); }
