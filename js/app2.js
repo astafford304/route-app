@@ -4,7 +4,7 @@ const go = (view, extra={}) => { V = {...V, view, ...extra}; render(); window.sc
 
 function nav(){
   const b = (v, l, i) => `<button class="${['today','stop','done','ns'].includes(V.view) && v==='today' || V.view===v || (['customer','edit'].includes(V.view) && v==='customers') ? 'on':''}" data-act="nav" data-v="${v}" aria-label="${l}">${ic[i]}${l}</button>`;
-  return `<nav class="nav">${b('today','Today','today')}${b('customers','Customers','people')}${b('settings','Settings','gear')}</nav>`;
+  return `<nav class="nav">${b('today','Today','today')}${b('customers','Customers','people')}${b('miles','Mileage','truck')}${b('settings','Settings','gear')}</nav>`;
 }
 
 function tags(s, c){
@@ -330,7 +330,7 @@ function viewLock(setup, err=''){
 
 function render(){
   if (!S) return;
-  const v = {today:viewToday, stop:viewStop, done:viewDone, ns:viewNS, customers:viewCustomers, customer:viewCustomer, settings:viewSettings, edit:viewEdit}[V.view] || viewToday;
+  const v = {today:viewToday, stop:viewStop, done:viewDone, ns:viewNS, customers:viewCustomers, customer:viewCustomer, settings:viewSettings, edit:viewEdit, miles:viewMiles}[V.view] || viewToday;
   app.innerHTML = v();
   if (['customer','stop'].includes(V.view)) for (const img of app.querySelectorAll('img[data-photo]')) loadPhoto(img.dataset.photo).then(b => { if (b) img.src = URL.createObjectURL(new Blob([b], {type:'image/jpeg'})); }).catch(() => {});
 }
