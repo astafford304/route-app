@@ -112,7 +112,10 @@ document.addEventListener('click', async e => {
   if (a === 'sample') { S.stops = SAMPLE(); await save(); toast('Sample route loaded'); return go('today'); }
   if (a === 'savesettings') { S.settings.name = $('#sname').value.trim(); S.settings.company = $('#sco').value.trim(); S.settings.route = parseInt($('#sroute').value) || S.settings.route; await save(); return toast('Saved'); }
   if (a === 'export') return exportAll();
-  if (a === 'report') return sendReport();
+  if (a === 'week') return weekClick();
+  if (a === 'wkgo') return sendWeek();
+  if (a === 'wkno') { V.wk = null; return render(); }
+  if (a === 'wkbk') { V.wk = null; render(); return makeBackup(); }
   if (a === 'reorder') { V.reorder = !V.reorder; return render(); }
   if (a === 'offtog') { V.offOpen = !V.offOpen; V.bb = null; return render(); }
   if (a === 'bbsel') { V.bb = V.bb === d.k ? null : d.k; return render(); }
@@ -156,7 +159,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   if (!S) return;
   const t = e.target;
-  if (t.id === 'dpick' && t.value) return go('today', {date:t.value, bb:null});
+  if (t.id === 'dpick' && t.value) return go('today', {date:t.value, bb:null, wk:null});
   if (t.dataset.act === 'nsmove') { keepNS(); V.nsf.move = t.value; return render(); }
   if (t.id === 'cam' && t.files[0]) return takePhoto(t.files[0]);
   if (t.id === 'pic' && t.files[0]) return addPic(t.files[0]);
