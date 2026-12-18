@@ -81,7 +81,7 @@ function viewToday(){
     ${offRoute(skipped, held)}
     ${list}
     ${info.code && items.length > 1 ? `<button class="btn" data-act="reorder">${V.reorder ? 'Done reordering' : 'Change stop order'}</button>` : ''}
-    ${items.length ? `<button class="btn pri big" data-act="report">Send day to office</button><div class="muted" style="text-align:center">PDF route sheet + Excel copy, ready to attach to an email.</div>` : ''}
+    ${weekBlock()}
   </div>${nav()}`;
 }
 
