@@ -82,6 +82,100 @@ function daySummary(d){
   return {day:nice(d.date), route:d.title.replace('Route ', ''), stops:d.rows.length, RS:cntS(d.rows,'RS'), AS:cntS(d.rows,'AS'), NS:cntS(d.rows,'NS'), RNS:cntS(d.rows,'RNS'), ANS:cntS(d.rows,'ANS'), nd:cntS(d.rows,'Not done'), serviced:d.serviced, cod:d.rows.reduce((a, r) => a + r.paid, 0)};
 }
 
+/* ---------- weekly mileage: odometer on Monday morning; the week's ending number is next Monday's start ---------- */
+const shiftWeek = (start, n) => { const d = parseYmd(start); d.setDate(d.getDate() + 7 * n); return ymd(d); };
+const fmtMi = n => Number(n).toLocaleString('en-US');
+function weekMiles(start){
+  const m = (S.miles || {})[start] || {};
+  return {start:m.start, end:m.end, ok:m.ok, truck:m.truck || '', miles:m.start != null && m.end != null ? m.end - m.start : null};
+}
+function setMiles(start, which, val){
+  S.miles = S.miles || {};
+  const m = S.miles[start] = S.miles[start] || {};
+  m[which] = val;
+  if (which === 'end') { const n = S.miles[shiftWeek(start, 1)] = S.miles[shiftWeek(start, 1)] || {}; if (!n.ok) n.start = val; }
+  if (which === 'start') { const p = S.miles[shiftWeek(start, -1)]; if (p && p.start != null && p.end == null && val >= p.start) p.end = val; }
+  for (const k of Object.keys(S.miles).sort().slice(0, -60)) delete S.miles[k];
+}
+// weeks that have a mileage entry, oldest first, up to the given week
+const mileLog = upto => Object.keys(S.miles || {}).sort().filter(k => k <= upto && (S.miles[k].start != null || S.miles[k].end != null));
+ic.truck = '<svg viewBox="0 0 24 24"><rect x="1" y="3" width="15" height="13"/><path d="M16 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>';
+
+/* the Mileage tab: this week's truck and odometer, plus past weeks (tap one to fix it) */
+function viewMiles(){
+  const cur = weekDates(todayStr())[0], ws = V.miWeek || cur, m = weekMiles(ws);
+  const lbl = k => 'Week of ' + weekLabel({start:k, end:weekDates(k)[4]});
+  const past = mileLog(cur).reverse();
+  return `<div class="hdr"><h1>Mileage</h1><div class="sm">Odometer at the start and end of each week</div></div>
+  <div class="wrap">
+    <div class="card"><div class="lbl">${esc(lbl(ws).toUpperCase())}${ws === cur ? ' · THIS WEEK' : ''}</div>
+      <label class="muted" for="mitruck">Truck</label><input id="mitruck" type="text" placeholder="e.g. 16 - black Dodge" value="${esc(m.truck || S.settings.truck || '')}">
+      <div class="g2"><div><label class="muted" for="mistart">Start (Monday)</label><input id="mistart" type="text" inputmode="numeric" value="${m.start ?? ''}"></div>
+        <div><label class="muted" for="miend">End</label><input id="miend" type="text" inputmode="numeric" value="${m.end ?? ''}"></div></div>
+      ${m.miles != null ? `<div class="name">${fmtMi(m.miles)} miles</div>` : ''}
+      <div class="err" id="mierr"></div>
+      <button class="btn pri" data-act="miweeksave">Save</button>
+      ${ws !== cur ? '<button class="btn" data-act="miweek" data-w="">Back to this week</button>' : ''}
+      <div class="muted">The end number also becomes next week's start. It goes to the office with the weekly report.</div></div>
+    <div class="lbl">PAST WEEKS</div>
+    ${past.length ? past.map(k => { const x = weekMiles(k); return `<button class="card" style="text-align:left" data-act="miweek" data-w="${k}"><span class="row"><span class="name">${esc(lbl(k))}</span><span class="svc">${x.miles != null ? fmtMi(x.miles) + ' mi' : ''}</span></span><span class="muted">${esc(x.truck || 'No truck entered')} · ${x.start != null ? fmtMi(x.start) : '?'} to ${x.end != null ? fmtMi(x.end) : '?'}</span></button>`; }).join('') : '<div class="muted">No weeks logged yet.</div>'}
+  </div>${nav()}`;
+}
+
+const readMi = sel => { const v = String(($(sel) || {}).value || '').replace(/[,\s]/g, ''); return /^\d{1,7}$/.test(v) ? +v : null; };
+function mileCard(){
+  if (!S.stops.length) return '';
+  const day = parseYmd(V.date).getDay(); if (day < 1 || day > 5) return '';
+  const ws = weekDates(V.date)[0]; if (ws !== weekDates(todayStr())[0]) return '';
+  const m = weekMiles(ws); if (m.ok) return '';
+  return `<div class="card" style="border-color:var(--red)"><div class="lbl">MONDAY MILEAGE</div>
+    <div class="muted">${m.start != null ? 'Starting odometer for this week, carried over from last week\'s ending number. Fix it if it\'s off.' : 'Enter your truck and odometer to start the week.'}</div>
+    <label class="muted" for="mitruck">Truck</label><input id="mitruck" type="text" placeholder="e.g. 16 - black Dodge" value="${esc(m.truck || S.settings.truck || '')}">
+    <label class="muted" for="mistart">Odometer</label>
+    <div class="g2"><input id="mistart" type="text" inputmode="numeric" placeholder="Odometer" value="${m.start != null ? m.start : ''}" aria-label="Starting odometer"><button class="btn pri" data-act="misave">Save</button></div>
+    <div class="err" id="mierr"></div></div>`;
+}
+// the Monday card sits at the top of Today (same add-on approach as the backup reminder)
+const _vtMiles = viewToday;
+viewToday = function(){
+  const h = _vtMiles(), at = h.indexOf('<div class="wrap">');
+  if (at < 0) return h;
+  const p = at + '<div class="wrap">'.length;
+  return h.slice(0, p) + mileCard() + h.slice(p);
+};
+document.addEventListener('click', e => {
+  const el = e.target.closest && e.target.closest('[data-act]'); if (!el || !S) return;
+  const a = el.dataset.act, er = $('#mierr');
+  if (a === 'misave') {
+    const v = readMi('#mistart'); if (v == null) { if (er) er.textContent = 'Enter the odometer number (digits only).'; return; }
+    const ws = weekDates(V.date)[0], truck = (($('#mitruck') || {}).value || '').trim();
+    if (!truck) { if (er) er.textContent = 'Enter your truck (number or description).'; return; }
+    setMiles(ws, 'start', v); S.miles[ws].ok = true; S.miles[ws].truck = truck; S.settings.truck = truck;
+    save().catch(() => {}); toast('Mileage saved: ' + fmtMi(v)); return render();
+  }
+  if (a === 'minext') {
+    const ws = V.wk && V.wk.start, v = readMi('#miend'), m = weekMiles(ws);
+    if (v == null) { if (er) er.textContent = 'Enter the odometer number (digits only).'; return; }
+    if (m.start != null && v < m.start) { if (er) er.textContent = `That's less than this week's starting number (${fmtMi(m.start)}).`; return; }
+    const truck = (($('#mitruck') || {}).value || '').trim();
+    setMiles(ws, 'end', v); if (truck) { S.miles[ws].truck = truck; S.settings.truck = truck; } save().catch(() => {});
+    return weekClick(true);
+  }
+  if (a === 'miskip') return weekClick(true);
+  if (a === 'miweek') { V.miWeek = el.dataset.w || null; render(); return window.scrollTo(0, 0); }
+  if (a === 'miweeksave') {
+    const ws = V.miWeek || weekDates(todayStr())[0], truck = (($('#mitruck') || {}).value || '').trim();
+    const raw = sel => String(($(sel) || {}).value || '').trim(), st = readMi('#mistart'), en = readMi('#miend');
+    if ((raw('#mistart') && st == null) || (raw('#miend') && en == null)) { if (er) er.textContent = 'Odometer numbers are digits only.'; return; }
+    if (st != null && en != null && en < st) { if (er) er.textContent = 'The end number is less than the start.'; return; }
+    S.miles = S.miles || {}; const m = S.miles[ws] = S.miles[ws] || {};
+    if (st != null) { setMiles(ws, 'start', st); m.ok = true; } else delete m.start;
+    if (en != null) setMiles(ws, 'end', en); else delete m.end;
+    if (truck) { m.truck = truck; S.settings.truck = truck; }
+    save().catch(() => {}); toast('Mileage saved'); return render();
+  }
+});
+
 // a small hand-built PDF (no libraries), landscape letter, Helvetica: week summary, then each day
 function makeWeekPDF(wk){
   const W = 792, H = 612, M = 36;
@@ -100,7 +194,7 @@ function makeWeekPDF(wk){
     ops.push('0 0 0 rg', '0.6 0.6 0.6 RG', '0.5 w');
     y -= 44;
   };
-  const finish = () => { txt(M, M - 10, 'RS regular service - NS no service, will service later - AS already serviced for month - RNS request no service by customer - ANS accounting no service', 7); pages.push(ops); };
+  const finish = (key = true) => { if (key) txt(M, M - 10, 'RS regular service - NS no service, will service later - AS already serviced for month - RNS request no service by customer - ANS accounting no service', 7); pages.push(ops); };
   const room = h => { if (y - h < M + 14) { finish(); header(); return true; } return false; };
   const colHead = () => { let x = M; for (const c of cols) { txt(x + 3, y, c.h, 9, true); x += c.w; } y -= 6; line(M, y, W - M, y); };
 
@@ -137,6 +231,26 @@ function makeWeekPDF(wk){
     y -= 6;
   }
   finish();
+  // mileage sheet: its own page at the end
+  header();
+  const mi = weekMiles(wk.start);
+  txt(M, y, 'MILEAGE SHEET', 14, true); y -= 24;
+  txt(M, y, `Tech: ${S.settings.name || ''}`, 11); y -= 16;
+  txt(M, y, `Truck: ${mi.truck || 'not entered'}`, 11); y -= 16;
+  txt(M, y, `Week of ${weekLabel(wk)}, ${parseYmd(wk.end).getFullYear()}`, 11); y -= 26;
+  const mc = [{h:'Week of (Monday)', w:150}, {h:'Truck', w:190}, {h:'Start odometer', w:120}, {h:'End odometer', w:120}, {h:'Miles', w:80}];
+  const mw = mc.reduce((a, c) => a + c.w, 0);
+  x = M; for (const c of mc) { txt(x + 3, y, c.h, 10, true); x += c.w; } y -= 6; line(M, y, M + mw, y);
+  const logWeeks = mileLog(wk.start).slice(-12);
+  for (const k of logWeeks) {
+    const v = weekMiles(k), cur = k === wk.start;
+    y -= 16; x = M;
+    [nice(k), v.truck || '', v.start != null ? fmtMi(v.start) : '', v.end != null ? fmtMi(v.end) : '', v.miles != null ? fmtMi(v.miles) : ''].forEach((t, i) => { txt(x + 3, y + 4, t, 10, cur); x += mc[i].w; });
+    y -= 2; line(M, y, M + mw, y);
+  }
+  y -= 26;
+  txt(M, y, `Miles this week: ${mi.miles != null ? fmtMi(mi.miles) : 'not entered'}`, 13, true);
+  finish(false);
   // assemble objects
   const objs = [];
   const add = s => { objs.push(s); return objs.length; };
@@ -175,6 +289,11 @@ function makeWeekXLSX(wk){
       [], ['', '', '', '', '', 'Serviced (RS/AS)', d.serviced]];
     sheets.push({name:nice(d.date).replace(',', ''), rows, widths:[11,8,6,26,32,10,10,60]});
   }
+  // mileage sheet: its own tab at the end
+  const mi = weekMiles(wk.start);
+  const log = mileLog(wk.start).map(k => { const v = weekMiles(k); return [nice(k), v.truck, v.start ?? '', v.end ?? '', v.miles ?? '']; });
+  sheets.push({name:'Mileage', widths:[22,22,16,16,10], rows:[['Mileage sheet', `Week of ${weekLabel(wk)}`], ['Tech', S.settings.name || ''], ['Truck', mi.truck || 'not entered'],
+    ['Miles this week', mi.miles ?? 'not entered'], [], ['Week of (Monday)','Truck','Start odometer','End odometer','Miles'], ...log]});
   return writeXLSX(sheets);
 }
 
@@ -184,7 +303,15 @@ function weekBlock(){
   const w = V.wk && V.wk.start === wk.start ? V.wk : {};
   const sent = S.weekSent || {}, lastStart = Object.keys(sent).sort().pop();
   let h;
-  if (w.step === 'warn') {
+  if (w.step === 'miles') {
+    const m = weekMiles(wk.start);
+    h = `<div class="card" style="border-color:var(--red)"><div class="lbl">END OF WEEK MILEAGE</div>
+      <div class="muted">Odometer now. ${m.start != null ? `This week started at ${fmtMi(m.start)}. ` : ''}This number also starts next week.</div>
+      <label class="muted" for="mitruck">Truck</label><input id="mitruck" type="text" placeholder="e.g. 16 - black Dodge" value="${esc(m.truck || S.settings.truck || '')}">
+      <label class="muted" for="miend">Odometer</label><input id="miend" type="text" inputmode="numeric" placeholder="Odometer" value="${m.end != null ? m.end : ''}" aria-label="Ending odometer">
+      <div class="err" id="mierr"></div>
+      <div class="g2"><button class="btn" data-act="miskip">Skip</button><button class="btn pri" data-act="minext">Next</button></div></div>`;
+  } else if (w.step === 'warn') {
     h = `<div class="card" style="border-color:#5C4A12"><div class="lbl" style="color:var(--amb)">NOT EVERYTHING IS MARKED</div>
       ${w.list.map(x => `<div class="muted"><b>${esc(x.day)}</b>: ${plural(x.n, 'stop')} not marked${x.future ? ' (day hasn\'t come yet)' : ''}</div>`).join('')}
       <div class="muted">Those go to the office as "Not done".</div>
@@ -200,8 +327,9 @@ function weekBlock(){
   return `<div data-wk style="display:contents">${h}</div>`;
 }
 
-function weekClick(){
+function weekClick(skipMiles){
   const wk = weekReport(V.date), today = todayStr();
+  if (!skipMiles && weekMiles(wk.start).end == null && wk.start <= today) { V.wk = {start:wk.start, step:'miles'}; return render(); }
   const list = wk.days.map(d => ({day:nice(d.date), n:cntS(d.rows, 'Not done'), future:d.date > today})).filter(x => x.n);
   if (list.length) { V.wk = {start:wk.start, step:'warn', list}; return render(); }
   return sendWeek();
@@ -219,7 +347,7 @@ async function sendWeek(){
   };
   try {
     if (navigator.canShare && navigator.canShare({files})) {
-      await navigator.share({files, title:`Week of ${weekLabel(wk)}`, text:`Week of ${weekLabel(wk)}. Serviced: ${money(wk.serviced)}. - ${S.settings.name}`});
+      await navigator.share({files, title:`Week of ${weekLabel(wk)}`, text:`Week of ${weekLabel(wk)}. Serviced: ${money(wk.serviced)}.${weekMiles(wk.start).miles != null ? ` Miles: ${fmtMi(weekMiles(wk.start).miles)}.` : ''} - ${S.settings.name}`});
       return done();
     }
   } catch (x) { if (x.name === 'AbortError') { V.wk = null; render(); return toast('Not sent'); } }
