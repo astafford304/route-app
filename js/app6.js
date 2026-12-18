@@ -32,14 +32,14 @@
     if (!handled.length) return;
     const wrap = handled[0].parentNode;
     const left = [...wrap.querySelectorAll(':scope > .card:not(.dim)')].filter(c => c.querySelector(':scope > .top > .chk')).length;
-    const anchor = wrap.querySelector(':scope > [data-act="reorder"], :scope > [data-act="report"]');
+    const anchor = wrap.querySelector(':scope > [data-act="reorder"], :scope > [data-wk]');
     const done = [], ns = [];
     handled.forEach(c => (c.querySelector('.chk.ns') ? ns : done).push(c));
 
     if (!left) {
       const c = document.createElement('div');
       c.className = 'card';
-      c.innerHTML = '<div class="name">Route\'s done ✓</div><div class="muted">Every stop is handled. Send the day to the office below.</div>';
+      c.innerHTML = '<div class="name">Route\'s done ✓</div><div class="muted">Every stop is handled. At the end of the week, send it to the office below.</div>';
       wrap.insertBefore(c, anchor);
     }
     [['done', 'Done', done], ['ns', 'Skipped · NS / RNS', ns]].forEach(([k, label, arr]) => {

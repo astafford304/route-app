@@ -54,15 +54,36 @@ function reportRows(date){
     if (r && r.areas && r.areas.length) notes.push('Areas: ' + r.areas.join(', '));
     if (r && r.product) notes.push('Product: ' + r.product);
     if (r && r.notes) notes.push(r.notes);
-    return {n:k+1, customer:s.customer, address:[s.address, s.city, s.state].filter(Boolean).join(', '), status:st ? st.status : 'Not done', amount:Number(s.amount) || 0, notes:notes.join('. ')};
+    return {n:k+1, customer:s.customer, address:[s.address, s.city, s.state].filter(Boolean).join(', '), status:st ? st.status : 'Not done', amount:Number(s.amount) || 0, paid:r && r.pay === 'COD' ? Number(r.paid) || 0 : 0, notes:notes.join('. ')};
   });
   const serviced = rows.filter(r => ['RS','AS'].includes(r.status)).reduce((a, r) => a + r.amount, 0);
   const title = info.code ? `Route ${info.code}` : info.catchup ? 'Catch-up day' : 'Route';
   return {rows, serviced, title};
 }
 
-// a small hand-built PDF (no libraries), landscape letter, Helvetica
-function makePDF(date, rep){
+/* ---------- weekly report for the office: Mon-Fri of the week you're looking at ---------- */
+function weekDates(date){
+  const d = parseYmd(date); d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  return [0,1,2,3,4].map(i => { const x = new Date(d); x.setDate(d.getDate() + i); return ymd(x); });
+}
+const cntS = (rows, s) => rows.filter(r => r.status === s).length;
+function weekReport(date){
+  const dates = weekDates(date);
+  const days = dates.map(dt => Object.assign({date:dt}, reportRows(dt))).filter(d => d.rows.length);
+  const all = days.flatMap(d => d.rows);
+  return {start:dates[0], end:dates[4], days, all, serviced:days.reduce((a, d) => a + d.serviced, 0), cod:all.reduce((a, r) => a + r.paid, 0)};
+}
+function weekLabel(w){
+  const a = parseYmd(w.start), b = parseYmd(w.end);
+  return `${MON[a.getMonth()]} ${a.getDate()}-${a.getMonth() === b.getMonth() ? '' : MON[b.getMonth()] + ' '}${b.getDate()}`;
+}
+const money = n => '$' + (n || 0).toFixed(2);
+function daySummary(d){
+  return {day:nice(d.date), route:d.title.replace('Route ', ''), stops:d.rows.length, RS:cntS(d.rows,'RS'), AS:cntS(d.rows,'AS'), NS:cntS(d.rows,'NS'), RNS:cntS(d.rows,'RNS'), ANS:cntS(d.rows,'ANS'), nd:cntS(d.rows,'Not done'), serviced:d.serviced, cod:d.rows.reduce((a, r) => a + r.paid, 0)};
+}
+
+// a small hand-built PDF (no libraries), landscape letter, Helvetica: week summary, then each day
+function makeWeekPDF(wk){
   const W = 792, H = 612, M = 36;
   const cols = [{k:'n', h:'#', w:22}, {k:'customer', h:'Customer', w:140}, {k:'address', h:'Address', w:170}, {k:'status', h:'Status', w:56}, {k:'amount', h:'Amount', w:56}, {k:'notes', h:'Notes', w:W - 2*M - 444}];
   const clean = t => String(t).replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7E]/g, '');
@@ -74,28 +95,48 @@ function makePDF(date, rep){
   const header = () => {
     ops = []; y = H - M;
     ops.push('0.84 0.1 0.17 rg', `${M} ${y - 26} ${W - 2*M} 26 re f`, '1 1 1 rg');
-    txt(M + 8, y - 18, `${S.settings.company || 'Route'} - ${rep.title}`, 14, true);
-    txt(W - M - 230, y - 18, `${nice(date)}, ${parseYmd(date).getFullYear()} - Tech: ${S.settings.name || ''}`, 10, true);
+    txt(M + 8, y - 18, `${S.settings.company || 'Route'} - Week of ${weekLabel(wk)}, ${parseYmd(wk.end).getFullYear()}`, 14, true);
+    txt(W - M - 200, y - 18, `Tech: ${S.settings.name || ''}`, 10, true);
     ops.push('0 0 0 rg', '0.6 0.6 0.6 RG', '0.5 w');
-    y -= 44; let x = M;
-    for (const c of cols) { txt(x + 3, y, c.h, 9, true); x += c.w; }
-    y -= 6; line(M, y, W - M, y);
+    y -= 44;
   };
+  const finish = () => { txt(M, M - 10, 'RS regular service - NS no service, will service later - AS already serviced for month - RNS request no service by customer - ANS accounting no service', 7); pages.push(ops); };
+  const room = h => { if (y - h < M + 14) { finish(); header(); return true; } return false; };
+  const colHead = () => { let x = M; for (const c of cols) { txt(x + 3, y, c.h, 9, true); x += c.w; } y -= 6; line(M, y, W - M, y); };
+
   header();
-  for (const r of rep.rows) {
-    const cells = cols.map(c => wrap(c.k === 'amount' ? (r.amount ? '$' + r.amount.toFixed(2) : '') : r[c.k], c.w - 6, 9));
-    const h = Math.max(...cells.map(c => c.length)) * 11 + 6;
-    if (y - h < M + 40) { pages.push(ops); header(); }
-    let x = M;
-    cols.forEach((c, i) => { cells[i].forEach((ln, j) => txt(x + 3, y - 12 - j * 11, ln, 9, c.k === 'status' && r.status !== 'RS')); x += c.w; });
-    y -= h; line(M, y, W - M, y);
+  // week summary table
+  const sc = [{k:'day', h:'Day', w:90}, {k:'route', h:'Route', w:90}, {k:'stops', h:'Stops', w:44}, {k:'RS', h:'RS', w:36}, {k:'AS', h:'AS', w:36}, {k:'NS', h:'NS', w:36}, {k:'RNS', h:'RNS', w:36}, {k:'ANS', h:'ANS', w:36}, {k:'nd', h:'Not done', w:60}, {k:'serviced', h:'Serviced', w:80}, {k:'cod', h:'COD collected', w:90}];
+  const sw = sc.reduce((a, c) => a + c.w, 0);
+  txt(M, y, 'WEEK SUMMARY', 11, true); y -= 18;
+  let x = M; for (const c of sc) { txt(x + 3, y, c.h, 9, true); x += c.w; } y -= 6; line(M, y, M + sw, y);
+  const sumRow = (v, bold) => { y -= 14; let xx = M; for (const c of sc) { const val = c.k === 'serviced' || c.k === 'cod' ? money(v[c.k]) : String(v[c.k]); txt(xx + 3, y + 3, val, 9, bold); xx += c.w; } y -= 2; line(M, y, M + sw, y); };
+  for (const d of wk.days) sumRow(daySummary(d), false);
+  const all = wk.all;
+  sumRow({day:'Week total', route:'', stops:all.length, RS:cntS(all,'RS'), AS:cntS(all,'AS'), NS:cntS(all,'NS'), RNS:cntS(all,'RNS'), ANS:cntS(all,'ANS'), nd:cntS(all,'Not done'), serviced:wk.serviced, cod:wk.cod}, true);
+  y -= 10;
+
+  // each day
+  for (const d of wk.days) {
+    room(70);
+    y -= 18;
+    ops.push('0.93 0.93 0.93 rg', `${M} ${y - 6} ${W - 2*M} 20 re f`, '0 0 0 rg');
+    txt(M + 6, y, `${nice(d.date)} - ${d.title}`, 11, true);
+    y -= 26; colHead();
+    for (const r of d.rows) {
+      const cells = cols.map(c => wrap(c.k === 'amount' ? (r.amount ? money(r.amount) : '') : r[c.k], c.w - 6, 9));
+      const h = Math.max(...cells.map(c => c.length)) * 11 + 6;
+      if (room(h)) { txt(M, y, `${nice(d.date)} - ${d.title} (continued)`, 10, true); y -= 16; colHead(); }
+      let xx = M;
+      cols.forEach((c, i) => { cells[i].forEach((ln, j) => txt(xx + 3, y - 12 - j * 11, ln, 9, c.k === 'status' && r.status !== 'RS')); xx += c.w; });
+      y -= h; line(M, y, W - M, y);
+    }
+    y -= 14;
+    txt(M, y, `Serviced (RS/AS): ${money(d.serviced)}`, 10, true);
+    txt(M + 200, y, `RS ${cntS(d.rows,'RS')}   AS ${cntS(d.rows,'AS')}   NS ${cntS(d.rows,'NS')}   RNS ${cntS(d.rows,'RNS')}   ANS ${cntS(d.rows,'ANS')}   Not done ${cntS(d.rows,'Not done')}`, 9);
+    y -= 6;
   }
-  y -= 18;
-  const count = s => rep.rows.filter(r => r.status === s).length;
-  txt(M, y, `Serviced (RS/AS): $${rep.serviced.toFixed(2)}`, 11, true);
-  txt(M + 220, y, `RS ${count('RS')}   AS ${count('AS')}   NS ${count('NS')}   RNS ${count('RNS')}   ANS ${count('ANS')}   Not done ${count('Not done')}`, 10);
-  txt(M, M - 10, 'RS regular service - NS no service, will service later - AS already serviced for month - RNS request no service by customer - ANS accounting no service', 7);
-  pages.push(ops);
+  finish();
   // assemble objects
   const objs = [];
   const add = s => { objs.push(s); return objs.length; };
@@ -117,46 +158,74 @@ function makePDF(date, rep){
   return new Blob([Uint8Array.from(out, ch => ch.charCodeAt(0) & 255)], {type:'application/pdf'});
 }
 
-// a minimal .xlsx (no libraries)
-function makeXLSX(date, rep){
-  const x = t => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const L = i => String.fromCharCode(65 + i);
-  const strC = (r, i, v, s = 0) => `<c r="${L(i)}${r}" t="inlineStr"${s ? ` s="${s}"` : ''}><is><t xml:space="preserve">${x(v)}</t></is></c>`;
-  const numC = (r, i, v, s = 0) => `<c r="${L(i)}${r}"${s ? ` s="${s}"` : ''}><v>${v}</v></c>`;
-  const head = ['Date','Route','Stop','Customer','Address','Status','Amount','Notes'];
-  let rows = `<row r="1">${head.map((h, i) => strC(1, i, h, 1)).join('')}</row>`;
-  rep.rows.forEach((r, k) => { const n = k + 2;
-    rows += `<row r="${n}">${strC(n,0,date)}${strC(n,1,rep.title.replace('Route ',''))}${numC(n,2,r.n)}${strC(n,3,r.customer)}${strC(n,4,r.address)}${strC(n,5,r.status)}${numC(n,6,r.amount,2)}${strC(n,7,r.notes)}</row>`; });
-  const last = rep.rows.length + 1, t = last + 2;
-  rows += `<row r="${t}">${strC(t,5,'Serviced (RS/AS)',1)}<c r="G${t}" s="3"><f>SUMIFS(G2:G${last},F2:F${last},"RS")+SUMIFS(G2:G${last},F2:F${last},"AS")</f><v>${rep.serviced}</v></c></row>`;
-  const widths = [11,8,6,26,32,10,10,60];
-  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w, i) => `<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows}</sheetData></worksheet>`;
-  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
-  const f = (name, s) => ({name, data:te.encode(s)});
-  return zip([
-    f('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'),
-    f('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
-    f('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Day" sheetId="1" r:id="rId1"/></sheets></workbook>'),
-    f('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'),
-    f('xl/styles.xml', styles),
-    f('xl/worksheets/sheet1.xml', sheet)
-  ]);
+// Excel: a Week summary tab, then one tab per day
+function makeWeekXLSX(wk){
+  const sh = ['Day','Route','Stops','RS','AS','NS','RNS','ANS','Not done','Serviced (RS/AS)','COD collected'];
+  const srow = v => [v.day, v.route, v.stops, v.RS, v.AS, v.NS, v.RNS, v.ANS, v.nd, v.serviced, v.cod];
+  const all = wk.all;
+  const summary = [sh, ...wk.days.map(d => srow(daySummary(d))), [],
+    srow({day:'Week total', route:'', stops:all.length, RS:cntS(all,'RS'), AS:cntS(all,'AS'), NS:cntS(all,'NS'), RNS:cntS(all,'RNS'), ANS:cntS(all,'ANS'), nd:cntS(all,'Not done'), serviced:wk.serviced, cod:wk.cod})];
+  const flag = [];
+  for (const d of wk.days) for (const r of d.rows) if (r.status !== 'RS' && r.status !== 'AS' || /NEW customer/.test(r.notes)) flag.push([nice(d.date), d.title.replace('Route ', ''), r.customer, r.status, r.notes]);
+  if (flag.length) summary.push([], ['Needs a look (not serviced or new customer)'], ['Day','Route','Customer','Status','Notes'], ...flag);
+  const sheets = [{name:'Week summary', rows:summary, widths:[14,10,26,8,8,8,8,8,10,16,14]}];
+  for (const d of wk.days) {
+    const rows = [['Date','Route','Stop','Customer','Address','Status','Amount','Notes'],
+      ...d.rows.map(r => [d.date, d.title.replace('Route ', ''), r.n, r.customer, r.address, r.status, r.amount, r.notes]),
+      [], ['', '', '', '', '', 'Serviced (RS/AS)', d.serviced]];
+    sheets.push({name:nice(d.date).replace(',', ''), rows, widths:[11,8,6,26,32,10,10,60]});
+  }
+  return writeXLSX(sheets);
 }
 
-async function sendReport(){
-  const rep = reportRows(V.date);
-  const base = `${rep.title.replace('Route ', 'Route ')} ${V.date}`.replace(/[\\/:*?"<>|]/g, '');
-  const pdf = new File([makePDF(V.date, rep)], base + '.pdf', {type:'application/pdf'});
-  const xlsx = new File([makeXLSX(V.date, rep)], base + '.xlsx', {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
-  const files = [pdf, xlsx];
+/* the Send week button on Today, and what replaces it while you're confirming or backing up */
+function weekBlock(){
+  const wk = weekReport(V.date); if (!wk.days.length) return '';
+  const w = V.wk && V.wk.start === wk.start ? V.wk : {};
+  const sent = S.weekSent || {}, lastStart = Object.keys(sent).sort().pop();
+  let h;
+  if (w.step === 'warn') {
+    h = `<div class="card" style="border-color:#5C4A12"><div class="lbl" style="color:var(--amb)">NOT EVERYTHING IS MARKED</div>
+      ${w.list.map(x => `<div class="muted"><b>${esc(x.day)}</b>: ${plural(x.n, 'stop')} not marked${x.future ? ' (day hasn\'t come yet)' : ''}</div>`).join('')}
+      <div class="muted">Those go to the office as "Not done".</div>
+      <div class="g2"><button class="btn" data-act="wkno">Go back</button><button class="btn pri" data-act="wkgo">Send anyway</button></div></div>`;
+  } else if (w.step === 'backup') {
+    h = `<div class="card"><div class="name">Week sent ✓</div><div class="muted">Now back up your phone. One file with everything, locked with your PIN. Save it to Files or OneDrive.</div>
+      <div class="g2"><button class="btn" data-act="wkno">Later</button><button class="btn pri" data-act="wkbk">Make backup</button></div></div>`;
+  } else {
+    const note = sent[wk.start] ? `Sent ${nice(sent[wk.start])}. Tap to send it again.`
+      : `One PDF + one Excel for the whole week, ready to email.${lastStart ? ` Last week sent: week of ${MON[parseYmd(lastStart).getMonth()]} ${parseYmd(lastStart).getDate()}.` : ''}`;
+    h = `<button class="btn pri big" data-act="week">Send week to office (${esc(weekLabel(wk))})</button><div class="muted" style="text-align:center">${esc(note)}</div>`;
+  }
+  return `<div data-wk style="display:contents">${h}</div>`;
+}
+
+function weekClick(){
+  const wk = weekReport(V.date), today = todayStr();
+  const list = wk.days.map(d => ({day:nice(d.date), n:cntS(d.rows, 'Not done'), future:d.date > today})).filter(x => x.n);
+  if (list.length) { V.wk = {start:wk.start, step:'warn', list}; return render(); }
+  return sendWeek();
+}
+
+async function sendWeek(){
+  const wk = weekReport(V.date);
+  const base = `Week of ${wk.start}`;
+  const files = [new File([makeWeekPDF(wk)], base + '.pdf', {type:'application/pdf'}),
+    new File([makeWeekXLSX(wk)], base + '.xlsx', {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})];
+  const done = async () => {
+    S.weekSent = S.weekSent || {}; S.weekSent[wk.start] = todayStr();
+    for (const k of Object.keys(S.weekSent).sort().slice(0, -12)) delete S.weekSent[k];
+    await save(); V.wk = {start:wk.start, step:'backup'}; render();
+  };
   try {
     if (navigator.canShare && navigator.canShare({files})) {
-      await navigator.share({files, title:`${rep.title} ${nice(V.date)}`, text:`${rep.title} for ${nice(V.date)}. Serviced: $${rep.serviced.toFixed(2)}. - ${S.settings.name}`});
-      return;
+      await navigator.share({files, title:`Week of ${weekLabel(wk)}`, text:`Week of ${weekLabel(wk)}. Serviced: ${money(wk.serviced)}. - ${S.settings.name}`});
+      return done();
     }
-  } catch (x) { if (x.name === 'AbortError') return; }
+  } catch (x) { if (x.name === 'AbortError') { V.wk = null; render(); return toast('Not sent'); } }
   for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
-  toast('Report saved. Attach it to an email to the office.');
+  toast('Week report saved. Attach it to an email to the office.');
+  return done();
 }
 
 /* ---------- add / edit customer ---------- */
