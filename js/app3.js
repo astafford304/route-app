@@ -7,6 +7,7 @@ async function unlockWith(p){
   const st = await kget('state');
   S = st ? JSON.parse(td.decode(await dec(st))) : blank();
   FACE = meta.face || null;
+  await migrateAndSave();
   return true;
 }
 /* Face ID: a passkey on this phone with the PRF extension. Face ID unlocks a secret that decrypts the PIN,
@@ -43,7 +44,7 @@ async function faceGetPin(){
   return td.decode(await crypto.subtle.decrypt({name:'AES-GCM', iv:f.iv}, k, f.ct));
 }
 async function start(){
-  if (DEMO) { S = DEMO.state; V = {view:'today', date:DEMO.date}; render(); return; }
+  if (DEMO) { S = DEMO.state; migrateState(); V = {view:'today', date:DEMO.date}; render(); return; }
   if (!window.crypto || !crypto.subtle || !window.indexedDB) { app.innerHTML = '<div class="lock"><h1>Route</h1><div class="err">This browser can\'t run the app securely. Open it in Safari over https.</div></div>'; return; }
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch(e){}
   let meta = null; try { meta = await kget('meta'); } catch(e){}
@@ -109,7 +110,7 @@ document.addEventListener('click', async e => {
   if (a === 'proddel') { S.products.splice(+d.i, 1); await save(); return render(); }
   if (a === 'nsr') { keepNS(); V.nsf.reason = V.nsf.reason === d.r ? '' : d.r; return render(); }
   if (a === 'savens') return saveNS();
-  if (a === 'sample') { S.stops = SAMPLE(); await save(); toast('Sample route loaded'); return go('today'); }
+  if (a === 'sample') { S.stops = SAMPLE(); migrateState(); await save(); toast('Sample route loaded'); return go('today'); }
   if (a === 'savesettings') { S.settings.name = $('#sname').value.trim(); S.settings.company = $('#sco').value.trim(); S.settings.route = parseInt($('#sroute').value) || S.settings.route; await save(); return toast('Saved'); }
   if (a === 'export') return exportAll();
   if (a === 'week') return weekClick();
@@ -322,15 +323,29 @@ async function importFile(file){
     const rows = isCsv ? readCsv(await file.text()) : await readXlsx(buf);
     const stops = rowsToStops(rows);
     if (!stops.length) throw new Error('No stops found');
-    const since = S.lastSavedT || 0, ids = new Set(stops.map(keyOf));
+    migrateState();
+    const since = S.lastSavedT || 0;
+    const matchOf = matchImportStops(S.stops, stops);
+    const matchedOld = new Set(matchOf.filter(i => i >= 0));
     const keptAdd = [], keptEdit = [], keptRemove = [];
-    for (const old of S.stops) {
-      const i = stops.findIndex(x => keyOf(x) === keyOf(old));
+    for (let i = 0; i < stops.length; i++) {
+      const oi = matchOf[i]; if (oi < 0) continue;
+      const old = S.stops[oi];
       // customers added on the phone are always kept if the file doesn't have them; edits are kept if made since the last save
-      if (i < 0) { if (String(old.id || '').startsWith('c')) { stops.push(old); keptAdd.push(old.customer); } }
-      else if (old.editedT > since) { stops[i] = old; keptEdit.push(old.customer); }
+      if (old.editedT > since) { stops[i] = old; keptEdit.push(old.customer); }
+      else {
+        stops[i].id = old.id;
+        if (!stops[i].added && old.added) stops[i].added = old.added;
+        if (stops[i].lat == null && old.lat != null) { stops[i].lat = old.lat; stops[i].lng = old.lng; }
+      }
     }
-    for (const r of (S.removed || []).filter(r => r.t > since)) { const i = stops.findIndex(x => keyOf(x) === r.id); if (i >= 0) { keptRemove.push(stops[i].customer); stops.splice(i, 1); } }
+    for (let oi = 0; oi < S.stops.length; oi++) {
+      if (matchedOld.has(oi)) continue;
+      const old = S.stops[oi];
+      if (String(old.id || '').startsWith('c')) { stops.push(old); keptAdd.push(old.customer); }
+    }
+    for (const r of (S.removed || []).filter(r => r.t > since)) { const i = stops.findIndex(x => x.id === r.id || keyOf(x) === r.id); if (i >= 0) { keptRemove.push(stops[i].customer); stops.splice(i, 1); } }
+    ensureStopIds(stops);
     V.importNote = (keptAdd.length || keptEdit.length || keptRemove.length) ? [
       keptAdd.length ? `Kept ${keptAdd.length} customer${keptAdd.length>1?'s':''} you added on the phone that ${keptAdd.length>1?"weren't":"wasn't"} in this file: ${keptAdd.join(', ')}.` : '',
       keptEdit.length ? `Kept your phone changes for: ${keptEdit.join(', ')}.` : '',

@@ -67,6 +67,7 @@ async function doRestore(){
   for (const id of await photoIds()) { if (DEMO) delete MEM[id]; else await kdel('p:' + id); }
   for (const x of b.photos) await savePhoto(x.id, b.getPhoto(x));
   S = b.state;
+  migrateState();
   S.lastBackup = Date.parse(b.made) || Date.now();
   await save();
   const n = b.photos.length;
