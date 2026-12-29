@@ -416,7 +416,7 @@ async function saveEdit(){
   const rec = {code:f.code, n, customer:f.customer, amount:parseFloat(f.amount) || 0, address:f.address, city:f.city, state:f.state, instructions:f.instructions,
     contacts, notes:f.notes, call:f.call, days:f.days, skip:MON.filter(m => f.skip.includes(m)), rnsUntil:f.rnsUntil, backThru:f.backThru, hold:f.hold, flag:f.flag};
   rec.editedT = Date.now();
-  if (old) { rec.id = keyOf(old); rec.added = old.added; Object.assign(old, rec); }
+  if (old) { rec.id = old.id || keyOf(old); rec.added = old.added; rec.lat = old.lat; rec.lng = old.lng; Object.assign(old, rec); }
   else { rec.id = 'c' + uid(); rec.added = todayStr(); S.stops.push(rec); }
   await save(); toast(old ? 'Saved' : `${rec.customer} added to ${rec.code}`);
   go('customer', {k:rec.id, ef:null});

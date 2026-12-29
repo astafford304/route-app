@@ -55,7 +55,8 @@ async function dec(o){ return new Uint8Array(await crypto.subtle.decrypt({name:'
 
 /* ---------- app state ---------- */
 let S = null;          // decrypted state, only in memory while unlocked
-const blank = () => ({ v:1, settings:{route:2, name:'Aaron', company:'Pest Control Plus'}, stops:[], records:[], carries:[] });
+const STATE_V = 2;
+const blank = () => ({ v:STATE_V, settings:{route:2, name:'Aaron', company:'Pest Control Plus'}, stops:[], records:[], carries:[] });
 const MEM = {};
 async function save(){ if (DEMO) return; await kset('state', await enc(te.encode(JSON.stringify(S)))); }
 async function savePhoto(id, bytes){ if (DEMO) { MEM[id] = bytes; return; } await kset('p:'+id, await enc(bytes)); }
@@ -72,6 +73,114 @@ function routeInfo(dateStr){
 function nextWorkday(dateStr){ const d = parseYmd(dateStr); do { d.setDate(d.getDate()+1); } while (d.getDay() === 0 || d.getDay() === 6); return ymd(d); }
 const keyOf = s => s.id || (s.code + '#' + s.n);
 const stopByKey = k => S.stops.find(s => keyOf(s) === k);
+const newStopId = () => 'i' + uid();
+const normText = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+const ADDR_WORD = {st:'street', str:'street', ave:'avenue', rd:'road', dr:'drive', ln:'lane', blvd:'boulevard', ct:'court', hwy:'highway', cir:'circle', pl:'place', ter:'terrace', pkwy:'parkway'};
+const normAddr = t => normText(t).split(' ').map(w => ADDR_WORD[w] || w).join(' ');
+const nameKey = s => normText(s && s.customer);
+const addrKey = s => { const a = [normAddr(s && s.address), normText(s && s.city), normText(s && s.state)].filter(Boolean).join('|'); return a; };
+const identKey = s => { const a = addrKey(s), n = nameKey(s); return n && a ? n + '||' + a : ''; };
+function allocStopId(used, prefer){
+  if (prefer && !used.has(prefer)) { used.add(prefer); return prefer; }
+  let id; do { id = newStopId(); } while (used.has(id));
+  used.add(id); return id;
+}
+function remapCustomerKeys(map){
+  if (!map || !Object.keys(map).length) return;
+  const rk = k => (k && map[k]) ? map[k] : k;
+  for (const r of S.records || []) r.key = rk(r.key);
+  for (const p of S.pics || []) p.key = rk(p.key);
+  for (const c of S.carries || []) c.key = rk(c.key);
+  for (const r of S.removed || []) r.id = rk(r.id);
+  const remapObj = obj => {
+    if (!obj) return obj;
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      const i = k.lastIndexOf('|');
+      out[i < 0 ? rk(k) : rk(k.slice(0, i)) + k.slice(i)] = v;
+    }
+    return out;
+  };
+  if (S.unhold) S.unhold = remapObj(S.unhold);
+  if (S.tin) S.tin = remapObj(S.tin);
+}
+// Give every customer a permanent id. Safe to run more than once, and safe if the
+// phone closes mid-way: nothing is written until the whole state is ready to save.
+function migrateState(){
+  if (!S) return false;
+  let changed = false;
+  S.stops = S.stops || [];
+  S.records = S.records || [];
+  S.carries = S.carries || [];
+  const before = S.stops.map(s => ({s, old: (s.id && String(s.id)) || (s.code + '#' + s.n)}));
+  const used = new Set();
+  for (const s of S.stops) {
+    const id = s.id && String(s.id);
+    if (id && !used.has(id)) { if (s.id !== id) { s.id = id; changed = true; } used.add(id); }
+    else if (s.id) { s.id = ''; changed = true; }
+  }
+  for (const s of S.stops) {
+    if (s.id) continue;
+    s.id = allocStopId(used, s.code + '#' + s.n);
+    changed = true;
+  }
+  const map = {};
+  for (const {s, old} of before) {
+    if (old && old !== s.id && !S.stops.some(x => x.id === old)) map[old] = s.id;
+  }
+  if (Object.keys(map).length) { remapCustomerKeys(map); changed = true; }
+  if (S.v !== STATE_V) { S.v = STATE_V; changed = true; }
+  return changed;
+}
+async function migrateAndSave(){ if (migrateState()) await save(); }
+function ensureStopIds(stops){
+  const used = new Set();
+  for (const s of stops) {
+    const id = s.id && String(s.id);
+    if (id && !used.has(id)) { s.id = id; used.add(id); }
+    else s.id = '';
+  }
+  for (const s of stops) if (!s.id) s.id = allocStopId(used);
+}
+// Match spreadsheet rows to customers already on the phone.
+// 1) same permanent id (from Save route file)
+// 2) same name + address
+// 3) unique name, if the address changed
+// 4) unique address, if the name changed
+// Same name at a different address stays two customers unless that name is unique.
+function matchImportStops(oldStops, newStops){
+  const usedOld = new Set(), matchOf = new Array(newStops.length).fill(-1);
+  const take = (ni, oi) => { if (oi < 0 || usedOld.has(oi) || matchOf[ni] >= 0) return false; matchOf[ni] = oi; usedOld.add(oi); return true; };
+  for (let ni = 0; ni < newStops.length; ni++) {
+    const id = newStops[ni].id && String(newStops[ni].id);
+    if (!id) continue;
+    take(ni, oldStops.findIndex((s, i) => !usedOld.has(i) && s.id === id));
+  }
+  for (let ni = 0; ni < newStops.length; ni++) {
+    if (matchOf[ni] >= 0) continue;
+    const k = identKey(newStops[ni]); if (!k) continue;
+    const hits = [];
+    oldStops.forEach((s, i) => { if (!usedOld.has(i) && identKey(s) === k) hits.push(i); });
+    if (hits.length === 1) take(ni, hits[0]);
+    else if (hits.length > 1) {
+      const N = newStops[ni];
+      hits.sort((a, b) => {
+        const A = oldStops[a], B = oldStops[b];
+        return (A.code === N.code ? 0 : 1) - (B.code === N.code ? 0 : 1) || Math.abs(A.n - N.n) - Math.abs(B.n - N.n);
+      });
+      take(ni, hits[0]);
+    }
+  }
+  const uniquePair = (keyFn, need) => {
+    const news = {}, olds = {};
+    newStops.forEach((s, ni) => { if (matchOf[ni] >= 0) return; const k = keyFn(s); if (!k || (need && !need(s))) return; (news[k] = news[k] || []).push(ni); });
+    oldStops.forEach((s, oi) => { if (usedOld.has(oi)) return; const k = keyFn(s); if (!k || (need && !need(s))) return; (olds[k] = olds[k] || []).push(oi); });
+    for (const [k, nis] of Object.entries(news)) { const ois = olds[k] || []; if (nis.length === 1 && ois.length === 1) take(nis[0], ois[0]); }
+  };
+  uniquePair(nameKey);
+  uniquePair(addrKey, s => !!normAddr(s.address));
+  return matchOf;
+}
 const recFor = (k, date) => S.records.filter(r => r.key === k && r.date === date).pop();
 // done earlier in the same month (pulled forward) -> shows as already serviced on its own day
 const earlyFor = (k, date) => S.records.filter(r => r.key === k && r.date !== date && r.date.slice(0,7) === date.slice(0,7) && ['RS','AS'].includes(r.status)).pop();
