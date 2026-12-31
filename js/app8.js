@@ -113,7 +113,7 @@ function makeHistoryXLSX(){
   });
   const mi = mileLog(todayStr()).map(k => { const v = weekMiles(k); return [k, v.truck, v.start ?? '', v.end ?? '', v.miles ?? '']; });
   return writeXLSX([{name:'All visits', rows:[H, ...rows], widths:[12,28,30,14,7,9,8,22,11,9,9,9,9,9,10,9,9,44,28,40]},
-    {name:'Mileage', rows:[['Week of (Monday)','Truck','Start odometer','End odometer','Miles'], ...mi], widths:[18,22,16,16,10]}]);
+    {name:'Mileage', rows:[['Week of (Monday)','Truck','Start odometer','End odometer','Miles'], ...mi], widths:[18,22,16,16,10]}, gasSheet()]);
 }
 
 /* ---------- the PC screen ---------- */
@@ -142,7 +142,7 @@ function viewPC(){
       <div class="g3">${stat('Stops done', cntS(m.rows, 'RS'))}${stat('Serviced', '$' + Math.round(m.serviced).toLocaleString('en-US'))}${stat('Miles', m.miles != null ? fmtMi(m.miles) : '-')}</div>
       <div class="card"><div class="lbl">WEEK BY WEEK</div>${m.weeks.map(w => `<div class="row"><span class="name">${esc(w.label)}</span><span class="muted">${cntS(w.rows, 'RS')} done${cntS(w.rows, 'Not done') ? `, ${cntS(w.rows, 'Not done')} not marked` : ''} \u00b7 ${money(w.serviced)}${w.miles != null ? ` \u00b7 ${fmtMi(w.miles)} mi` : ''}</span></div>`).join('')}</div>
       <div class="card"><div class="lbl">SPREADSHEETS</div>
-        ${file('pcall', 'All visits', `Every visit you've ever done: ${plural(S.records.length, 'row')}, plus mileage`)}
+        ${file('pcall', 'All visits', `Every visit you've ever done: ${plural(S.records.length, 'row')}, plus mileage and gas`)}
         ${file('pcmonth', monthName(ym), 'This month, one tab per week', ym)}</div>
       <div class="card"><div class="lbl">WEEKLY PDFS FOR THE OFFICE</div>${m.weeks.map(w => file('pcweek', 'Week of ' + weekLabel({start:w.start, end:weekDates(w.start)[4]}), 'Same report your phone sends', w.start)).join('')}</div>
       <div class="muted" style="text-align:center">Files go to your Downloads folder. They aren't locked, so anyone who has them can open them.</div>`;
